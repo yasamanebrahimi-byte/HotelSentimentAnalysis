@@ -73,6 +73,25 @@ class ProjectSmokeTests(unittest.TestCase):
             save_models(bundle, path)
             loaded = load_models(path)
             self.assertIn(model_id, dict(available_model_choices(loaded)))
+            feature_sets = {"distilbert_score": {
+                "train": np.array([[-2.0], [1.0], [3.0], [-0.5]]),
+                "validation": np.array([[-2.0], [-0.5], [1.0], [3.0]]),
+                "test": np.array([[1.0], [-2.0]]),
+            }}
+            evaluation = evaluate_all_models(
+                loaded, feature_sets, [0, 1],
+                y_train=[0, 0, 1, 0], y_validation=[0, 0, 1, 1],
+            )
+            save_metrics(evaluation, Path(temporary_directory) / "metrics.csv")
+            metrics = pd.read_csv(Path(temporary_directory) / "metrics.csv").iloc[0]
+            self.assertEqual(metrics["train_accuracy"], 0.75)
+            self.assertEqual(metrics["train_precision"], 0.5)
+            self.assertEqual(metrics["train_recall"], 1.0)
+            self.assertAlmostEqual(metrics["train_f1"], 2 / 3)
+            for name in ("accuracy", "precision", "recall", "f1"):
+                self.assertEqual(metrics[f"validation_{name}"], 1.0)
+                self.assertEqual(metrics[name], 0.0)
+            self.assertEqual(evaluation["predictions"][model_id].tolist(), [1, 0])
             with patch("src.gui.encode_model", return_value=np.array([[1.0]])):
                 self.assertEqual(predict_sentiment("Lovely hotel", model_id, loaded), "Positive")
 
@@ -135,7 +154,9 @@ class ProjectSmokeTests(unittest.TestCase):
         models = train_all_models(feature_sets, y_train, y_validation)
         self.assertEqual(len(models["models"]), 5)
 
-        evaluation = evaluate_all_models(models, feature_sets, y_test)
+        evaluation = evaluate_all_models(
+            models, feature_sets, y_test, y_train=y_train, y_validation=y_validation,
+        )
         self.assertEqual(len(evaluation["metrics"]), 5)
         self.assertIn(
             predict_sentiment(test_reviews[0], "logistic_regression__basic_linguistic", models),
@@ -161,6 +182,10 @@ class ProjectSmokeTests(unittest.TestCase):
                 {"Positive", "Negative"},
             )
             save_metrics(evaluation, output / "metrics.csv")
+            metrics = pd.read_csv(output / "metrics.csv")
+            for split in ("train", "validation"):
+                for name in ("accuracy", "precision", "recall", "f1"):
+                    self.assertTrue(metrics[f"{split}_{name}"].between(0, 1).all())
             save_confusion_matrices(evaluation, output / "matrices")
             save_error_analysis(test_reviews, y_test, evaluation, output / "errors.csv")
             save_feature_contributions(models, output / "coefficients.csv")

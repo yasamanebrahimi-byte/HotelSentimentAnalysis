@@ -156,6 +156,7 @@ def run_workflow(args: argparse.Namespace) -> Dict[str, object]:
         else:
             score_features[spec.name] = {
                 "spec": spec,
+                "train": encode_model(spec.name, train["review"], **options),
                 "validation": encode_model(spec.name, validation["review"], **options),
                 "test": encode_model(spec.name, test["review"], **options),
             }
@@ -176,6 +177,7 @@ def run_workflow(args: argparse.Namespace) -> Dict[str, object]:
         spec = entry["spec"]
         estimator, selection = spec.select(entry["validation"], validation["sentiment"])
         feature_sets[spec.feature_set] = {
+            "train": entry["train"],
             "validation": entry["validation"], "test": entry["test"],
             "feature_names": [spec.score_name],
         }
@@ -190,8 +192,11 @@ def run_workflow(args: argparse.Namespace) -> Dict[str, object]:
     classifiers_path = args.models_dir / "classifiers.joblib"
     save_models(models, classifiers_path)
 
-    logger.info("Evaluating selected models once on the held-out test split")
-    evaluation = evaluate_all_models(models, feature_sets, test["sentiment"])
+    logger.info("Evaluating selected models on the training, validation, and held-out test splits")
+    evaluation = evaluate_all_models(
+        models, feature_sets, test["sentiment"],
+        y_train=train["sentiment"], y_validation=validation["sentiment"],
+    )
     args.results_dir.mkdir(parents=True, exist_ok=True)
     metrics = save_metrics(evaluation, args.results_dir / "metrics.csv")
     matrix_paths = save_confusion_matrices(evaluation, args.results_dir / "confusion_matrices")

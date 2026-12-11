@@ -43,12 +43,18 @@ def evaluate_model(model: object, X_test: object, y_test: Iterable[int]) -> Dict
     }
 
 
-# Evaluate each saved model on its test feature matrix.
+# Evaluate each saved model on its test and optional training and validation matrices.
 def evaluate_all_models(
     models: Mapping[str, object], feature_sets: Mapping[str, Mapping[str, object]],
-    y_test: Iterable[int],
+    y_test: Iterable[int], y_train: Iterable[int] = None,
+    y_validation: Iterable[int] = None,
 ) -> Dict[str, object]:
     test_labels = np.asarray(list(y_test), dtype=int)
+    split_labels = {
+        split: np.asarray(list(labels), dtype=int)
+        for split, labels in (("train", y_train), ("validation", y_validation))
+        if labels is not None
+    }
     rows: List[Dict[str, object]] = []
     predictions: Dict[str, np.ndarray] = {}
     matrices: Dict[str, np.ndarray] = {}
@@ -62,6 +68,13 @@ def evaluate_all_models(
         result = evaluate_model(artifact["estimator"], split_matrices["test"], test_labels)
         predictions[model_id] = np.asarray(result["predictions"], dtype=int)
         matrices[model_id] = np.asarray(result["confusion_matrix"], dtype=int)
+        split_metrics = {"validation_f1": artifact.get("validation_metrics", {}).get("f1")}
+        for split, labels in split_labels.items():
+            scores = evaluate_model(artifact["estimator"], split_matrices[split], labels)
+            split_metrics.update({
+                f"{split}_{name}": scores[name]
+                for name in ("accuracy", "precision", "recall", "f1")
+            })
         rows.append(
             {
                 "model_id": model_id,
@@ -73,7 +86,7 @@ def evaluate_all_models(
                 "precision": result["precision"],
                 "recall": result["recall"],
                 "f1": result["f1"],
-                "validation_f1": artifact.get("validation_metrics", {}).get("f1"),
+                **split_metrics,
                 "best_params": str(artifact.get("best_params", {})),
             }
         )
@@ -97,7 +110,10 @@ def save_metrics(
 
     columns = [
         "model_id", "classifier", "classifier_id", "feature_set", "feature_set_id",
-        "accuracy", "precision", "recall", "f1", "validation_f1", "best_params",
+        "accuracy", "precision", "recall", "f1",
+        "train_accuracy", "train_precision", "train_recall", "train_f1",
+        "validation_accuracy", "validation_precision", "validation_recall", "validation_f1",
+        "best_params",
     ]
     metrics = metrics.reindex(columns=columns)
     destination = Path(path)
