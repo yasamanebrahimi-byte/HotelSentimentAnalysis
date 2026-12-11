@@ -46,6 +46,7 @@ data/*.csv
 models/*.model
 models/*.joblib
 results/*.csv
+!results/metrics.csv
 results/confusion_matrices/*.csv
 
 # Locally created submission archives
